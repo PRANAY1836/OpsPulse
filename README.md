@@ -184,7 +184,7 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 | 4 | Testing (`b865db9`) | Add 4 focused Vitest tests in `server/tests/incidents.test.js` covering export auth (401), active filters, comma/quote escaping, and `=` formula neutralization. | Delegated drafting to Code0's **Test Writer** specialist, checked assertions against the export controller, and noted that `+`, `-`, `@` are also covered in code. | Ran full `npm test` suite and confirmed backend tests increased from 38 to 42 with 0 failures. | 42/42 backend tests and 16/16 frontend tests passing. |
 | 5 | Refactoring (`f9cc921`) | Unify duplicated MongoDB filter and sort logic between `listIncidents` and `exportIncidents` in `incident.controller.js`. | Identified that `buildListFilter` was already shared and cleanly combined filter + `SORTS[sort]` into a single `buildListQuery` helper (`+8 / -7` lines). | Inspected the diff and ran `npm test` + lint to confirm zero regressions. | Single source of truth for list and CSV export queries. |
 
-<details>
+<details open>
 <summary><strong>View the exact 5 prompts given to CodeZero (Code0)</strong></summary>
 
 1. **Task 1 — Application understanding (`Graph` + `Functions` + `Chat` / Auto mode)**
