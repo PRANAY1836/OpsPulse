@@ -184,6 +184,29 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 | 4 | Testing (`b865db9`) | Add 4 focused Vitest tests in `server/tests/incidents.test.js` covering export auth (401), active filters, comma/quote escaping, and `=` formula neutralization. | Delegated drafting to Code0's **Test Writer** specialist, checked assertions against the export controller, and noted that `+`, `-`, `@` are also covered in code. | Ran full `npm test` suite and confirmed backend tests increased from 38 to 42 with 0 failures. | 42/42 backend tests and 16/16 frontend tests passing. |
 | 5 | Refactoring (`f9cc921`) | Unify duplicated MongoDB filter and sort logic between `listIncidents` and `exportIncidents` in `incident.controller.js`. | Identified that `buildListFilter` was already shared and cleanly combined filter + `SORTS[sort]` into a single `buildListQuery` helper (`+8 / -7` lines). | Inspected the diff and ran `npm test` + lint to confirm zero regressions. | Single source of truth for list and CSV export queries. |
 
+<details>
+<summary><strong>View the exact 5 prompts given to CodeZero (Code0)</strong></summary>
+
+1. **Task 1 — Application understanding (`Graph` + `Functions` + `Chat` / Auto mode)**
+   > *"In 5 bullets, trace how `PATCH /api/incidents/:id/status` in `server/src/controllers/incident.controller.js` validates transitions using `server/src/constants/incident.js`, updates `resolvedAt`, and feeds MTTR in `server/src/controllers/stats.controller.js`."*
+
+2. **Task 2 — API creation + DB integration (`Planned Mode` + `Tasks` approval gate · commit `04f198d`)**
+   > *"Add `GET /api/incidents/export` in `server/src/routes/incident.routes.js` (registered BEFORE `/:id`) and `server/src/controllers/incident.controller.js`. Reuse the same MongoDB query filters and sort as `GET /api/incidents` without pagination, populate reporter/assignee names, and return `text/csv` (`Content-Disposition: attachment; filename="incidents.csv"`). Columns: `id,title,service,severity,status,reporter,assignee,createdAt,resolvedAt`. Escape commas, quotes, newlines, and prefix cells starting with `=`, `+`, `-`, `@` with `'` to prevent CSV formula injection. Keep edits minimal."*
+
+3. **Task 3 — Component development (`Chat` / Auto mode · commit `0971dff`)**
+   > *"In `client/src/api/endpoints.js` and `client/src/pages/IncidentsPage.jsx`, add an 'Export CSV' button that calls `GET /api/incidents/export` with the current active filters (including the Bearer auth header) and triggers a browser download of `incidents.csv`. Show a brief error if the export fails. Keep edits minimal."*
+
+4. **Task 4 — Testing (`Chat` → CodeZero `Test Writer` specialist · commit `b865db9`)**
+   > *"In `server/tests/incidents.test.js`, add 4 focused Vitest tests for `GET /api/incidents/export`: (1) rejects unauthenticated requests with 401, (2) respects active severity/service filters, (3) properly quotes titles containing commas and double quotes, (4) neutralizes formula-injection values starting with `=`. Keep edits minimal."*
+
+5. **Task 5 — Refactoring (`Chat` / Auto mode · commit `f9cc921`)**
+   > *"In `server/src/controllers/incident.controller.js`, extract the duplicated MongoDB filter and sort builder shared by the list and CSV export handlers into a single helper function so filter behavior cannot drift. Keep edits minimal."*
+
+[docs/screenshots/code0-workflow.png]
+
+</details>
+
+
 ## Testing
 
 - **Backend: 42 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, filtered CSV export (auth, filters, quoting, formula-injection escaping), and stats/MTTR maths.
