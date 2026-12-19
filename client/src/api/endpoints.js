@@ -15,6 +15,8 @@ function cleanParams(params) {
 
 export const incidentApi = {
   list: (params = {}) => api.get('/incidents', { params: cleanParams(params) }).then((r) => r.data),
+  exportCsv: (params = {}) =>
+    api.get('/incidents/export', { params: cleanParams(params), responseType: 'blob' }).then((r) => r.data),
   get: (id) => api.get(`/incidents/${id}`).then((r) => r.data.data),
   create: (incident) => api.post('/incidents', incident).then((r) => r.data.data),
   update: (id, changes) => api.patch(`/incidents/${id}`, changes).then((r) => r.data.data),

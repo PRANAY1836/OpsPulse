@@ -38,6 +38,27 @@ export default function IncidentsPage() {
     });
   }
 
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+
+  async function handleExport() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const blob = await incidentApi.exportCsv({ ...filters, page: '' }); // export every page
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'incidents.csv';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setExportError('Could not export incidents. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   // Wait until the user stops typing before searching.
   useEffect(() => {
     if (searchText === (searchParams.get('q') || '')) return;
@@ -55,9 +76,14 @@ export default function IncidentsPage() {
           <h1>Incidents</h1>
           <p className="muted">Search, filter and drill into every reported incident.</p>
         </div>
-        <Link to="/incidents/new" className="btn btn--primary">
-          + Report incident
-        </Link>
+        <div>
+          <button type="button" className="btn btn--ghost" onClick={handleExport} disabled={exporting}>
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>{' '}
+          <Link to="/incidents/new" className="btn btn--primary">
+            + Report incident
+          </Link>
+        </div>
       </div>
 
       <div className="card filters">
@@ -121,6 +147,7 @@ export default function IncidentsPage() {
       </div>
 
       <ErrorBanner message={error} onRetry={reload} />
+      <ErrorBanner message={exportError} />
 
       <div className="card card--flush">
         {loading && !data ? (
