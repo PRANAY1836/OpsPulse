@@ -2,7 +2,7 @@
 
 > A full-stack **MERN** application that helps small DevOps / engineering teams **report, track and resolve production incidents** and measure how fast they recover (**MTTR – Mean Time To Resolve**).
 
-![Dashboard](docs/screenshots/dashboard.jpg)
+[docs/screenshots/dashboard.jpg]
 
 ---
 
@@ -14,6 +14,7 @@ OpsPulse gives the team one place to:
 
 - **report** an incident with a severity (SEV1–SEV4), the affected service and an owner,
 - move it through a **clear lifecycle** (`open → investigating → monitoring → resolved`) with an **audit timeline** of every change and note,
+- **export** filtered incident views to CSV safely, and
 - see a **dashboard** with active incidents, the noisiest services, a 7-day trend and **MTTR per severity**, all computed by MongoDB aggregation pipelines.
 
 ## 2. Features & functionality
@@ -25,6 +26,7 @@ OpsPulse gives the team one place to:
 | **Lifecycle state machine** | Only valid transitions are allowed (e.g. you can't jump from `open` to `monitoring`). Invalid ones are rejected with **409** and the list of allowed next steps. Resolving sets `resolvedAt`; re-opening clears it. |
 | **Timeline / audit log** | Every creation, status change (with optional note), field edit (e.g. `severity SEV2 → SEV1`) and comment is recorded with author and time. |
 | **Search, filter, sort, paginate** | Search by title or service, filter by status / severity / "active only" / "assigned to me", sort by newest, oldest or most severe. Filters live in the URL, so views can be bookmarked and shared. |
+| **CSV export** | Export the currently filtered and sorted incident list to `incidents.csv` with proper CSV quoting and formula-injection protection (`=`, `+`, `-`, `@`). |
 | **Dashboard & analytics** | Active incidents, active SEV1s, overall MTTR, MTTR by severity, incidents by status, top 5 noisiest services, 7-day trend. |
 | **Ownership rules** | Anyone on the team can update an incident; only the **reporter** can delete it (403 otherwise). |
 | **Error handling** | One consistent JSON error format, field-level validation messages shown under form inputs, friendly network/timeout messages, automatic logout on an expired token. |
@@ -37,7 +39,7 @@ OpsPulse gives the team one place to:
 | Backend | **Node.js**, **Express 5**, Zod (request validation), JSON Web Tokens, bcryptjs, Helmet, CORS, express-rate-limit, Morgan |
 | Database | **MongoDB** with **Mongoose** (schemas, indexes, aggregation pipelines) |
 | Testing | Vitest, Supertest, mongodb-memory-server (real MongoDB in memory), React Testing Library |
-| Tooling | ESLint, concurrently, **Code0 VS Code extension** (AI pair programmer) |
+| Tooling | ESLint, concurrently, **Code0 (CodeZero) VS Code extension** |
 
 ## 4. Application architecture
 
@@ -89,7 +91,7 @@ React (IncidentDetailPage) ──PATCH /api/incidents/:id/status {status:"resolv
 
 ### REST API
 
-All responses are `{ "data": ... }` on success or `{ "error": { "message", "details?" } }` on failure.
+All responses are `{ "data": ... }` on success or `{ "error": { "message", "details?" } }` on failure (except `/api/incidents/export`, which returns `text/csv`).
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
@@ -99,6 +101,7 @@ All responses are `{ "data": ... }` on success or `{ "error": { "message", "deta
 | GET | `/api/auth/me` | ✅ | Current user |
 | GET | `/api/users` | ✅ | Team members (for assignee dropdown) |
 | GET | `/api/incidents` | ✅ | List. Query: `q, status, severity, service, active, assignedToMe, sort, page, limit` |
+| GET | `/api/incidents/export` | ✅ | Export filtered/sorted incidents as `text/csv` (formula-injection safe) |
 | POST | `/api/incidents` | ✅ | Create |
 | GET | `/api/incidents/:id` | ✅ | Details + timeline |
 | PATCH | `/api/incidents/:id` | ✅ | Edit title/description/service/severity/assignee |
@@ -117,8 +120,8 @@ Status codes used: `200, 201, 204, 400 (validation / bad id / bad JSON), 401, 40
 - nothing at all: use **demo mode** below, which runs an in-memory MongoDB.
 
 ```bash
-git clone https://github.com/<your-username>/opspulse.git
-cd opspulse
+git clone [https://github.com/PRANAY1836/OpsPulse.git](https://github.com/PRANAY1836/OpsPulse.git)
+cd OpsPulse
 npm run install:all          # installs root, server and client dependencies
 ```
 
@@ -149,13 +152,11 @@ Demo login (after `seed` or in `dev:demo`): **demo@opspulse.dev / Password123!**
 
 | Dashboard | Incident list (filters in the URL) |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.jpg) | ![Incidents](docs/screenshots/incidents-list.jpg) |
+| [docs/screenshots/dashboard.jpg] | [docs/screenshots/incidents-list.jpg] |
 
 | Incident detail: lifecycle + timeline |
 |---|
-| ![Incident detail](docs/screenshots/incident-detail.jpg) |
-
-<!-- Optional: add a short demo video/GIF link here, e.g. a Loom recording -->
+| [docs/screenshots/incident-detail.jpg] |
 
 ## 8. AI development experience (Code0)
 
@@ -175,7 +176,7 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 
 | # | Task (category) | What I asked Code0 | How it helped | What I verified myself | Outcome |
 |---|---|---|---|---|---|
-| 1 | Application understanding | Trace `PATCH /api/incidents/:id/status` transition validation, `resolvedAt` updates, and MTTR aggregation in 5 bullets. | Used the indexed codebase to trace exact lines across `incident.routes.js`, `incident.constants.js`, `incident.controller.js`, and `stats.controller.js` in 8s. | Opened `server/src/constants/incident.js` and `incident.controller.js` to confirm `open` can jump to `resolved`, re-opening moves `resolved → investigating` and clears `resolvedAt`, and MTTR drops re-opened incidents. | Verified full lifecycle and MTTR behavior before adding new features. |
+| 1 | Application understanding | Trace `PATCH /api/incidents/:id/status` transition validation, `resolvedAt` updates, and MTTR aggregation in 5 bullets. | Used the indexed codebase to trace exact lines across `incident.routes.js`, `constants/incident.js`, `incident.controller.js`, and `stats.controller.js` in 8s. | Opened `server/src/constants/incident.js` and `incident.controller.js` to confirm `open` can jump to `resolved`, re-opening moves `resolved → investigating` and clears `resolvedAt`, and MTTR drops re-opened incidents. | Verified full lifecycle and MTTR behavior before adding new features. |
 | 2 | API creation + DB integration (`04f198d`) | In **Planned Mode**, add `GET /api/incidents/export` reusing list filters/sort without pagination, populating reporter/assignee names, and escaping CSV quotes and formula characters (`=`, `+`, `-`, `@`). | Generated a reviewable plan with baseline `test` + `lint` checks, then implemented the endpoint and auto-committed cleanly on `main`. | Checked the plan before approving to ensure `/export` was registered above `/:id`, verified auth middleware protection, and ran `npm test`. | Working authenticated CSV export endpoint with formula-injection protection. |
 | 3 | Component development (`0971dff`) | Add an "Export CSV" button in `IncidentsPage.jsx` and API helper in `endpoints.js` using current filters and Bearer auth. | Wired the authenticated Blob download helper and button with error feedback in 2 files (`+32 / -3` lines) and verified the Vite client build. | Confirmed it sends the `Authorization` header (rather than a plain `<a href>` link that would 401) and tested downloading filtered rows. | Users can export filtered incident lists to `incidents.csv` from the UI. |
 | 4 | Testing (`b865db9`) | Add 4 focused Vitest tests in `server/tests/incidents.test.js` covering export auth (401), active filters, comma/quote escaping, and `=` formula neutralization. | Delegated drafting to Code0's **Test Writer** specialist, checked assertions against the export controller, and noted that `+`, `-`, `@` are also covered in code. | Ran full `npm test` suite and confirmed backend tests increased from 38 to 42 with 0 failures. | 42/42 backend tests and 16/16 frontend tests passing. |
@@ -184,7 +185,10 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 ## Testing
 
 - **Backend: 42 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, filtered CSV export (auth, filters, quoting, formula-injection escaping), and stats/MTTR maths.
+- **Frontend: 16 tests** (Vitest + React Testing Library) for the duration/date helpers and the incident form (client validation, cleaned submit payload, showing server field errors).
+- **Manual end-to-end checks** of every workflow in the browser.
 
+Details, plus bugs found and fixed: [docs/TESTING.md](docs/TESTING.md).
 
 ## Known limitations
 
