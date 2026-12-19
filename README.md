@@ -157,37 +157,34 @@ Demo login (after `seed` or in `dev:demo`): **demo@opspulse.dev / Password123!**
 
 <!-- Optional: add a short demo video/GIF link here, e.g. a Loom recording -->
 
-## 8. AI development experience: Code0
+## 8. AI development experience (Code0)
 
-<!--
-  ✍️ FILL THIS IN YOURSELF, honestly, after doing the Code0 tasks.
-  Reviewers will check it against your commits and may ask you about it.
-  Delete this comment when done.
--->
+I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local Claude Code CLI (`Sonnet`) across five scoped engineering tasks after indexing the `opspulse` repository. My rule was: Code0 can inspect, plan, and draft changes, but nothing gets merged or kept until I review the diff, run `npm test`, and verify edge cases myself.
 
-I used the **Code0 VS Code extension** as an AI pair programmer throughout development. My rule was: Code0 can propose code and explanations, but nothing gets committed until I have read it, run it and checked it against the tests or the running app.
+**What worked well:**
+- **Indexed context & zero-token exploration:** Code0's **Graph** and **Functions** tabs mapped routes, controllers, and models immediately without burning chat tokens, and chat answers cited exact file paths and line numbers.
+- **Planned Mode & approval gate:** For the CSV export endpoint, switching to **Planned Mode** let me review the exact file plan and allowed check commands (`npm --prefix server test`, `npm --prefix server run lint`) before granting write access to the repo.
+- **Specialist delegation:** When asked to write Vitest tests for CSV export, Code0 automatically dispatched its built-in **Test Writer** specialist agent, reviewed the draft against the implementation, and ran the suite.
 
-**What worked well:** _…your own words…_
-
-**Where I had to correct it:** _…your own words…_
+**Where I had to intervene or verify carefully:**
+- **Branch naming in Planned Mode:** Code0's default new-branch suggestion included my local Windows path (`code0/c-users-prana-...`), so I overrode it to build directly on `main`.
+- **Verification of edge cases:** I explicitly checked route registration order (`/export` above `/:id`), Bearer JWT auth on Blob downloads instead of a plain anchor link, and CSV formula-injection neutralization (`=`, `+`, `-`, `@`).
+- **Scope discipline:** When refactoring query duplication, Code0 correctly pointed out that `buildListFilter` was already shared and only the `SORTS[sort]` lookup was duplicated, preventing an unnecessary rewrite.
 
 ## 9. Specific tasks where I used Code0
 
 | # | Task (category) | What I asked Code0 | How it helped | What I verified myself | Outcome |
 |---|---|---|---|---|---|
-| 1 | _e.g. Application understanding_ | | | | |
-| 2 | _e.g. API creation + DB_ | | | | |
-| 3 | _e.g. Component development_ | | | | |
-| 4 | _e.g. Testing_ | | | | |
-| 5 | _e.g. Debugging / refactoring_ | | | | |
+| 1 | Application understanding | Trace `PATCH /api/incidents/:id/status` transition validation, `resolvedAt` updates, and MTTR aggregation in 5 bullets. | Used the indexed codebase to trace exact lines across `incident.routes.js`, `incident.constants.js`, `incident.controller.js`, and `stats.controller.js` in 8s. | Opened `server/src/constants/incident.js` and `incident.controller.js` to confirm `open` can jump to `resolved`, re-opening moves `resolved → investigating` and clears `resolvedAt`, and MTTR drops re-opened incidents. | Verified full lifecycle and MTTR behavior before adding new features. |
+| 2 | API creation + DB integration (`04f198d`) | In **Planned Mode**, add `GET /api/incidents/export` reusing list filters/sort without pagination, populating reporter/assignee names, and escaping CSV quotes and formula characters (`=`, `+`, `-`, `@`). | Generated a reviewable plan with baseline `test` + `lint` checks, then implemented the endpoint and auto-committed cleanly on `main`. | Checked the plan before approving to ensure `/export` was registered above `/:id`, verified auth middleware protection, and ran `npm test`. | Working authenticated CSV export endpoint with formula-injection protection. |
+| 3 | Component development (`0971dff`) | Add an "Export CSV" button in `IncidentsPage.jsx` and API helper in `endpoints.js` using current filters and Bearer auth. | Wired the authenticated Blob download helper and button with error feedback in 2 files (`+32 / -3` lines) and verified the Vite client build. | Confirmed it sends the `Authorization` header (rather than a plain `<a href>` link that would 401) and tested downloading filtered rows. | Users can export filtered incident lists to `incidents.csv` from the UI. |
+| 4 | Testing (`b865db9`) | Add 4 focused Vitest tests in `server/tests/incidents.test.js` covering export auth (401), active filters, comma/quote escaping, and `=` formula neutralization. | Delegated drafting to Code0's **Test Writer** specialist, checked assertions against the export controller, and noted that `+`, `-`, `@` are also covered in code. | Ran full `npm test` suite and confirmed backend tests increased from 38 to 42 with 0 failures. | 42/42 backend tests and 16/16 frontend tests passing. |
+| 5 | Refactoring (`f9cc921`) | Unify duplicated MongoDB filter and sort logic between `listIncidents` and `exportIncidents` in `incident.controller.js`. | Identified that `buildListFilter` was already shared and cleanly combined filter + `SORTS[sort]` into a single `buildListQuery` helper (`+8 / -7` lines). | Inspected the diff and ran `npm test` + lint to confirm zero regressions. | Single source of truth for list and CSV export queries. |
 
 ## Testing
 
-- **Backend: 38 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, and stats/MTTR maths.
-- **Frontend: 16 tests** (Vitest + React Testing Library) for the duration/date helpers and the incident form (client validation, cleaned submit payload, showing server field errors).
-- **Manual end-to-end checks** of every workflow in the browser.
+- **Backend: 42 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, filtered CSV export (auth, filters, quoting, formula-injection escaping), and stats/MTTR maths.
 
-Details, plus bugs found and fixed: [docs/TESTING.md](docs/TESTING.md).
 
 ## Known limitations
 
