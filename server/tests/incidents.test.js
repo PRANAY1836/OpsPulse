@@ -265,3 +265,39 @@ describe('DELETE /api/incidents/:id', () => {
     await request(app).delete(`/api/incidents/${_id}`).set('Authorization', alice.auth).expect(404);
   });
 });
+
+describe('GET /api/incidents/export', () => {
+  const exportCsv = (query = {}) =>
+    request(app).get('/api/incidents/export').query(query).set('Authorization', alice.auth).expect(200);
+
+  it('rejects unauthenticated requests with 401', async () => {
+    await request(app).get('/api/incidents/export').expect(401);
+  });
+
+  it('respects the severity and service filters', async () => {
+    const match = await createIncident(alice.auth, { service: 'payments-api', severity: 'SEV1' });
+    await createIncident(alice.auth, { service: 'payments-api', severity: 'SEV3' }); // wrong severity
+    await createIncident(alice.auth, { service: 'search', severity: 'SEV1' }); // wrong service
+
+    const res = await exportCsv({ severity: 'SEV1', service: 'payments-api' });
+
+    const rows = res.text.split('\r\n').slice(1); // drop the header
+    expect(rows.map((row) => row.split(',')[0])).toEqual([match._id]);
+  });
+
+  it('quotes titles containing commas and double quotes', async () => {
+    await createIncident(alice.auth, { title: 'Error "500" on login, checkout' });
+
+    const res = await exportCsv();
+
+    expect(res.text).toContain(',"Error ""500"" on login, checkout",payments-api,');
+  });
+
+  it('neutralizes titles that start with "=" so they are not run as formulas', async () => {
+    await createIncident(alice.auth, { title: '=1+1' });
+
+    const res = await exportCsv();
+
+    expect(res.text).toContain(",'=1+1,payments-api,");
+  });
+});
