@@ -12,7 +12,7 @@ The API tests start a **real MongoDB in memory** (`mongodb-memory-server`). Each
 
 ## Automated coverage
 
-### Backend (`server/tests`): 38 tests
+### Backend (`server/tests`): 74 tests
 
 | Area | Cases |
 |---|---|
@@ -27,12 +27,20 @@ The API tests start a **real MongoDB in memory** (`mongodb-memory-server`). Each
 | Notes | trimmed, attributed to current user, empty → 400 |
 | Delete | non-reporter → 403 (and nothing deleted), reporter → 204, deleted again → 404 |
 | Stats | empty DB returns zeros/nulls, counts by status & severity, MTTR maths (1h + 3h → 120 min), top services, 7-day trend total |
-| Misc | `/api/health`, JSON 404 for unknown routes, `/api/users` hides passwords |
+| CSV export | unauthenticated → 401, honours the severity and service filters, quotes commas and double quotes, neutralises cells starting with `=` |
+| SLA | `computeSla` boundaries (75% of target → at risk, exactly on target → still at risk, 1 min over → breached; resolved on target → met), resolved incidents judged by time-to-resolve rather than by "now", SLA fields on list and detail, `?sla=` filter evaluated in MongoDB with the same rules as the badges, unknown value → 400, compliance % and active breach / at-risk counts in stats, rounding to one decimal, `null` (not 0% or NaN) when nothing is resolved |
+| Root cause | saved (trimmed) when resolving and returned on the detail endpoint, defaults to `''`, sent with any other status → 400, over 1000 chars → 400, later edit via `PATCH /:id` logged as `Updated root cause`, exported as a CSV column with quoting and formula-injection escaping |
+| Ops | `/api/health` → 200 `{ status, db, uptimeSeconds }` with `Cache-Control: no-store`, 503 when MongoDB is disconnected; `X-Request-Id` generated (UUID, unique per request), valid incoming id reused, oversized or unsafe id replaced, same `requestId` in 400/401/404 bodies with no stack trace; `trust proxy` = one hop; CORS exposes `X-Request-Id` |
+| Misc | `/api/health`, JSON 404 for unknown routes (with `requestId`), `/api/users` hides passwords |
 
-### Frontend (`client/src/**/*.test.*`): 16 tests
+### Frontend (`client/src/**/*.test.*`): 49 tests
 
-- `formatDuration`, `formatMinutes`, `timeAgo`, `incidentDuration` edge cases
+- `formatDuration`, `formatMinutes`, `timeAgo`, `incidentDuration`, `formatUpdatedAgo` edge cases
 - `IncidentForm`: blocks invalid submit and shows messages, sends cleaned values (trimmed, lowercase service, assignee id), shows server field errors under the right input
+- SLA helpers: `describeSla` label, colour and detail text for within SLA, at risk, breached, met and missed; `formatPercent`
+- Filters: any filter, search or sort change resets to page 1, empty values are removed, params are never mutated, sort and page don't count as active filters (this drives the **Reset filters** button)
+- `SlaBadge` for all four SLA states (and nothing without SLA data), `RefreshControls` (*Updated X ago*, disabled while refreshing), `useAutoRefresh` (refreshes every 30 s, remembers when switched off)
+- `LoginPage`: **Use Demo Account** fills the form and signs in with the seeded credentials in one click; a failed demo login shows the server error and stays on the page; a normal empty submit is still validated without calling the API
 
 ## Manual end-to-end checklist
 

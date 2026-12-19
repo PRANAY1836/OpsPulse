@@ -4,7 +4,7 @@
 
 **Live Demo:** https://opspulse-wsof.onrender.com *(Demo login: `demo@opspulse.dev` / `Password123!` — hosted on Render's free tier, so the first request after inactivity may take ~30–50 seconds to wake up.)*
 
-[docs/screenshots/dashboard.jpg]
+![OpsPulse dashboard](docs/screenshots/dashboard.jpg)
 
 ---
 
@@ -28,10 +28,15 @@ OpsPulse gives the team one place to:
 | **Lifecycle state machine** | Only valid transitions are allowed (e.g. you can't jump from `open` to `monitoring`). Invalid ones are rejected with **409** and the list of allowed next steps. Resolving sets `resolvedAt`; re-opening clears it. |
 | **Timeline / audit log** | Every creation, status change (with optional note), field edit (e.g. `severity SEV2 → SEV1`) and comment is recorded with author and time. |
 | **Search, filter, sort, paginate** | Search by title or service, filter by status / severity / "active only" / "assigned to me", sort by newest, oldest or most severe. Filters live in the URL, so views can be bookmarked and shared. |
-| **CSV export** | Export the currently filtered and sorted incident list to `incidents.csv` with proper CSV quoting and formula-injection protection (`=`, `+`, `-`, `@`). |
-| **Dashboard & analytics** | Active incidents, active SEV1s, overall MTTR, MTTR by severity, incidents by status, top 5 noisiest services, 7-day trend. |
+| **SLA tracking & breach detection** | Resolution targets per severity (SEV1 1h · SEV2 4h · SEV3 24h · SEV4 72h). Every incident gets `slaTargetMinutes`, `elapsedMinutes` and `slaStatus`: `met` / `breached` once resolved, `within_sla` / `at_risk` (≥ 75% of target used) / `breached` while active. Color-coded SLA badges on the list, detail page and dashboard, plus an **SLA filter** evaluated in MongoDB. |
+| **Root cause / post-mortem** | Optional `rootCause` (max 1000 chars) captured in the **Mark resolved** action, editable later, shown as a highlighted *Resolution / Root cause* card and included in the CSV export. |
+| **CSV export** | Export the currently filtered and sorted incident list to `incidents.csv` (now incl. `slaStatus` and `rootCause`) with proper CSV quoting and formula-injection protection (`=`, `+`, `-`, `@`). The button shows a loading state while downloading. |
+| **Dashboard & analytics** | Active incidents, active SEV1s, **active SLA breaches**, **SLA compliance %**, overall MTTR, MTTR vs SLA target by severity, incidents by status, top 5 noisiest services, 7-day trend. |
+| **Drill-down & live refresh** | Every KPI card, severity/status bar and service on the dashboard links to the incident list with matching URL filters (e.g. `?active=true&sla=breached`). Dashboard and list have a manual **Refresh**, a remembered **30s auto-refresh** toggle (paused while the tab is hidden) and an *Updated X ago* indicator. Any filter change resets pagination to page 1; empty filtered results offer **Reset filters**. |
+| **1-click demo login** | **Use Demo Account** on the login page fills and signs in with the seeded demo user (hide with `VITE_SHOW_DEMO_LOGIN=false`). |
 | **Ownership rules** | Anyone on the team can update an incident; only the **reporter** can delete it (403 otherwise). |
 | **Error handling** | One consistent JSON error format, field-level validation messages shown under form inputs, friendly network/timeout messages, automatic logout on an expired token. |
+| **Production hardening** | `trust proxy` set for Render's reverse proxy (rate limiting sees real client IPs), `X-Request-Id` correlation id on every request/response/log line and in every error body (no stack traces sent to clients), `/api/health` readiness probe (503 when MongoDB is down), GitHub Actions CI. |
 
 ## 3. Technologies used
 
@@ -93,26 +98,26 @@ React (IncidentDetailPage) ──PATCH /api/incidents/:id/status {status:"resolv
 
 ### REST API
 
-All responses are `{ "data": ... }` on success or `{ "error": { "message", "details?" } }` on failure (except `/api/incidents/export`, which returns `text/csv`).
+All responses are `{ "data": ... }` on success or `{ "error": { "message", "details?", "requestId" } }` on failure (except `/api/incidents/export`, which returns `text/csv`). Every response carries an `X-Request-Id` header (a valid incoming one is reused). Incident objects include `slaTargetMinutes`, `elapsedMinutes`, `slaStatus` and `rootCause`.
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| GET | `/api/health` | – | API + DB status |
+| GET | `/api/health` | – | Readiness probe: `200 { status: 'ok', db: 'connected', uptimeSeconds }`, or `503` with `db: 'disconnected'` |
 | POST | `/api/auth/register` | – | Create account → `{ user, token }` |
 | POST | `/api/auth/login` | – | Log in → `{ user, token }` |
 | GET | `/api/auth/me` | ✅ | Current user |
 | GET | `/api/users` | ✅ | Team members (for assignee dropdown) |
-| GET | `/api/incidents` | ✅ | List. Query: `q, status, severity, service, active, assignedToMe, sort, page, limit` |
-| GET | `/api/incidents/export` | ✅ | Export filtered/sorted incidents as `text/csv` (formula-injection safe) |
+| GET | `/api/incidents` | ✅ | List. Query: `q, status, severity, service, sla, active, assignedToMe, sort, page, limit` (`sla` = `within_sla \| at_risk \| breached \| met`) |
+| GET | `/api/incidents/export` | ✅ | Export filtered/sorted incidents as `text/csv` incl. `slaStatus` and `rootCause` (formula-injection safe) |
 | POST | `/api/incidents` | ✅ | Create |
 | GET | `/api/incidents/:id` | ✅ | Details + timeline |
-| PATCH | `/api/incidents/:id` | ✅ | Edit title/description/service/severity/assignee |
-| PATCH | `/api/incidents/:id/status` | ✅ | Change status `{ status, note? }` (state machine enforced) |
+| PATCH | `/api/incidents/:id` | ✅ | Edit title/description/service/severity/assignee/rootCause |
+| PATCH | `/api/incidents/:id/status` | ✅ | Change status `{ status, note?, rootCause? }` (state machine enforced; `rootCause` only with `resolved`) |
 | POST | `/api/incidents/:id/notes` | ✅ | Add timeline note `{ message }` |
 | DELETE | `/api/incidents/:id` | ✅ | Delete (reporter only) |
-| GET | `/api/stats/summary` | ✅ | Dashboard numbers |
+| GET | `/api/stats/summary` | ✅ | Dashboard numbers, incl. `sla: { compliancePercent, resolvedTotal, resolvedWithinSla, activeBreaches, activeAtRisk }` |
 
-Status codes used: `200, 201, 204, 400 (validation / bad id / bad JSON), 401, 403, 404, 409 (duplicate email / invalid transition), 429 (rate limit), 500`.
+Status codes used: `200, 201, 204, 400 (validation / bad id / bad JSON), 401, 403, 404, 409 (duplicate email / invalid transition), 429 (rate limit), 500, 503 (health: DB down)`.
 
 ## 5. Setup & installation
 
@@ -122,7 +127,7 @@ Status codes used: `200, 201, 204, 400 (validation / bad id / bad JSON), 401, 40
 - nothing at all: use **demo mode** below, which runs an in-memory MongoDB.
 
 ```bash
-git clone [https://github.com/PRANAY1836/OpsPulse.git](https://github.com/PRANAY1836/OpsPulse.git)
+git clone https://github.com/PRANAY1836/OpsPulse.git
 cd OpsPulse
 npm run install:all          # installs root, server and client dependencies
 ```
@@ -154,11 +159,11 @@ Demo login (after `seed` or in `dev:demo`): **demo@opspulse.dev / Password123!**
 
 | Dashboard | Incident list (filters in the URL) |
 |---|---|
-| [docs/screenshots/dashboard.jpg] | [docs/screenshots/incidents-list.jpg] |
+| ![Dashboard](docs/screenshots/dashboard.jpg) | ![Incident list](docs/screenshots/incidents-list.jpg) |
 
 | Incident detail: lifecycle + timeline |
 |---|
-| [docs/screenshots/incident-detail.jpg] |
+| ![Incident detail](docs/screenshots/incident-detail.jpg) |
 
 ## 8. AI development experience (Code0)
 
@@ -209,11 +214,15 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 
 ## Testing
 
-- **Backend: 42 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, filtered CSV export (auth, filters, quoting, formula-injection escaping), and stats/MTTR maths.
-- **Frontend: 16 tests** (Vitest + React Testing Library) for the duration/date helpers and the incident form (client validation, cleaned submit payload, showing server field errors).
+- **Backend: 74 API tests** (Vitest + Supertest + in-memory MongoDB) covering auth (hashing, duplicate email, bad tokens, deleted user), validation errors, malformed JSON, pagination, filters, regex-safe search, the status state machine (valid, invalid and same-status transitions, re-open), notes, edits that create audit entries, reporter-only delete, filtered CSV export (auth, filters, quoting, formula-injection escaping), stats/MTTR maths, **SLA status boundaries, the SLA filter and SLA compliance %**, **root-cause persistence, validation and CSV export**, the **health readiness probe (200/503)** and **`X-Request-Id` propagation**.
+- **Frontend: 49 tests** (Vitest + React Testing Library) for the duration/date helpers, the incident form, **SLA badges and formatting helpers**, **filter/pagination reset logic**, **refresh controls and 30s auto-refresh**, and the **"Use Demo Account" login button**.
 - **Manual end-to-end checks** of every workflow in the browser.
 
 Details, plus bugs found and fixed: [docs/TESTING.md](docs/TESTING.md).
+
+**Continuous integration:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request to `main` (Node 22, npm cache, cached in-memory MongoDB binary): server lint → client lint → `npm test` → `npm run build`.
+
+**How SLA tracking works:** the rules live in one place (`server/src/utils/sla.js`). `computeSla()` adds the SLA fields to each API response, and the same rules are expressed as MongoDB `$expr` conditions so the `?sla=` filter and the dashboard's compliance % / breach counts are computed in the database and always agree with the badges. SLA time is measured from when an incident was reported; seeded demo incidents are dated relative to when `npm run seed` ran, so their SLA states age over time.
 
 ## Known limitations
 
