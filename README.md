@@ -2,6 +2,8 @@
 
 > A full-stack **MERN** application that helps small DevOps / engineering teams **report, track and resolve production incidents** and measure how fast they recover (**MTTR – Mean Time To Resolve**).
 
+**Live Demo:** https://opspulse-wsof.onrender.com *(Demo login: `demo@opspulse.dev` / `Password123!` — hosted on Render's free tier, so the first request after inactivity may take ~30–50 seconds to wake up.)*
+
 [docs/screenshots/dashboard.jpg]
 
 ---
