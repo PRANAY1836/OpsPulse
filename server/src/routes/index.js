@@ -8,10 +8,19 @@ import incidentRoutes from './incident.routes.js';
 
 const router = Router();
 
+/**
+ * Readiness probe for Render / load balancers: 200 only when MongoDB is connected,
+ * otherwise 503 so the platform stops routing traffic to this instance.
+ */
 router.get('/health', (_req, res) => {
-  const dbConnected = mongoose.connection.readyState === 1;
+  const dbConnected = mongoose.connection.readyState === 1; // 1 = connected
+  res.set('Cache-Control', 'no-store');
   res.status(dbConnected ? 200 : 503).json({
-    data: { status: dbConnected ? 'ok' : 'degraded', db: dbConnected ? 'connected' : 'disconnected' },
+    data: {
+      status: dbConnected ? 'ok' : 'unavailable',
+      db: dbConnected ? 'connected' : 'disconnected',
+      uptimeSeconds: Math.round(process.uptime()),
+    },
   });
 });
 

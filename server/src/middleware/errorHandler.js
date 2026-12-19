@@ -10,7 +10,7 @@ export function notFound(req, _res, next) {
  *   { "error": { "message": "...", "details": [ ... ] } }
  */
 // Express recognises an error handler by its 4 parameters, so _next must stay.
-export function errorHandler(err, _req, res, _next) {
+export function errorHandler(err, req, res, _next) {
   let status = err.statusCode || err.status || 500;
   let message = err.message || 'Internal server error';
   let details = err.details;
@@ -35,9 +35,14 @@ export function errorHandler(err, _req, res, _next) {
   }
 
   if (status >= 500) {
-    if (!isTest) console.error(err);
-    if (isProduction) message = 'Internal server error';
+    // Full error (with stack) goes to the server log only, tagged with the request id.
+    if (!isTest) console.error(`[${req.id}]`, err);
+    if (isProduction) {
+      message = 'Internal server error';
+      details = undefined;
+    }
   }
 
-  res.status(status).json({ error: { message, ...(details && { details }) } });
+  // Never send err.stack to the client. requestId lets support find this exact request in the logs.
+  res.status(status).json({ error: { message, ...(details && { details }), requestId: req.id } });
 }

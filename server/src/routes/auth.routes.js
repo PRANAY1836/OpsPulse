@@ -4,6 +4,7 @@ import { isTest } from '../config/env.js';
 import { login, me, register } from '../controllers/auth.controller.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { AppError } from '../utils/AppError.js';
 import { loginSchema, registerSchema } from '../validators/auth.schemas.js';
 
 const router = Router();
@@ -15,7 +16,9 @@ const authLimiter = rateLimit({
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   skip: () => isTest,
-  message: { error: { message: 'Too many attempts, please try again in a few minutes' } },
+  // Go through the central error handler so 429s use the same JSON shape (incl. requestId).
+  handler: (_req, _res, next, options) =>
+    next(new AppError(options.statusCode, 'Too many attempts, please try again in a few minutes')),
 });
 
 router.post('/register', authLimiter, validate({ body: registerSchema }), register);

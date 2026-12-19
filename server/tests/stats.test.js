@@ -49,12 +49,13 @@ describe('GET /api/stats/summary', () => {
 describe('misc routes', () => {
   it('GET /api/health reports DB status', async () => {
     const res = await request(app).get('/api/health').expect(200);
-    expect(res.body.data).toEqual({ status: 'ok', db: 'connected' });
+    expect(res.body.data).toMatchObject({ status: 'ok', db: 'connected' });
   });
 
   it('unknown routes return a JSON 404', async () => {
     const res = await request(app).get('/api/nope').expect(404);
     expect(res.body.error.message).toMatch(/Route not found/);
+    expect(res.body.error.requestId).toEqual(expect.any(String));
   });
 
   it('GET /api/users lists users without passwords', async () => {
