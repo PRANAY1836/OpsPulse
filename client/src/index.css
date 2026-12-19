@@ -50,7 +50,10 @@ code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-siz
 .page-header p { margin: 0; }
 .page-header__actions { display: flex; gap: 0.5rem; }
 .back-link { font-size: 0.9rem; }
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+@media (max-width: 700px) {
+  .grid-2 { grid-template-columns: 1fr; }
+}
 .detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 1.25rem; align-items: start; }
 @media (max-width: 860px) {
   .detail-grid { grid-template-columns: 1fr; }
