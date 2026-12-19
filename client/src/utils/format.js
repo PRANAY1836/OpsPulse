@@ -26,6 +26,15 @@ export function timeAgo(date, now = Date.now()) {
   return `${formatDuration(diff).split(' ')[0]} ago`;
 }
 
+/** For "Updated … ago" labels: "just now", "25s ago", "3m ago", "2h ago". */
+export function formatUpdatedAgo(timestamp, now = Date.now()) {
+  if (timestamp == null) return 'never';
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (seconds < 5) return 'just now';
+  if (seconds < 60) return `${seconds}s ago`;
+  return timeAgo(timestamp, now);
+}
+
 export function formatDateTime(date) {
   return new Date(date).toLocaleString(undefined, {
     dateStyle: 'medium',

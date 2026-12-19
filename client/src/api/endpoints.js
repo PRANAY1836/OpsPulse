@@ -20,8 +20,11 @@ export const incidentApi = {
   get: (id) => api.get(`/incidents/${id}`).then((r) => r.data.data),
   create: (incident) => api.post('/incidents', incident).then((r) => r.data.data),
   update: (id, changes) => api.patch(`/incidents/${id}`, changes).then((r) => r.data.data),
-  changeStatus: (id, status, note) =>
-    api.patch(`/incidents/${id}/status`, { status, note: note || undefined }).then((r) => r.data.data),
+  // rootCause is only accepted by the API when status is "resolved".
+  changeStatus: (id, status, note, rootCause) =>
+    api
+      .patch(`/incidents/${id}/status`, { status, note: note || undefined, rootCause: rootCause || undefined })
+      .then((r) => r.data.data),
   addNote: (id, message) => api.post(`/incidents/${id}/notes`, { message }).then((r) => r.data.data),
   remove: (id) => api.delete(`/incidents/${id}`),
 };

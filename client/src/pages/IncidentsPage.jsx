@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { incidentApi } from '../api/endpoints.js';
-import { SeverityBadge, StatusBadge } from '../components/Badges.jsx';
+import { SeverityBadge, SlaBadge, StatusBadge } from '../components/Badges.jsx';
 import { EmptyState, ErrorBanner, Spinner } from '../components/Feedback.jsx';
 import Pagination from '../components/Pagination.jsx';
-import { SEVERITIES, STATUSES } from '../constants/incident.js';
+import RefreshControls from '../components/RefreshControls.jsx';
+import { SEVERITIES, SLA_STATUS_LABELS, SLA_STATUSES, STATUSES } from '../constants/incident.js';
 import { useApi } from '../hooks/useApi.js';
+import { useAutoRefresh } from '../hooks/useAutoRefresh.js';
+import { applyFilter, hasActiveFilters } from '../utils/filters.js';
 import { capitalize, incidentDuration, timeAgo } from '../utils/format.js';
 
-const FILTER_KEYS = ['q', 'status', 'severity', 'service', 'active', 'assignedToMe', 'sort', 'page'];
+const FILTER_KEYS = ['q', 'status', 'severity', 'service', 'sla', 'active', 'assignedToMe', 'sort', 'page'];
 const SEARCH_DELAY_MS = 350;
 
 /**
  * Filters live in the URL (?status=open&page=2) so a filtered view can be
- * bookmarked, shared, and survives a refresh or the back button.
+ * bookmarked, shared, and survives a refresh or the back button. The dashboard
+ * links here with filters already set (drill-down).
  */
 export default function IncidentsPage() {
   const navigate = useNavigate();
@@ -22,24 +26,24 @@ export default function IncidentsPage() {
   const page = Number(filters.page) || 1;
 
   const [searchText, setSearchText] = useState(filters.q);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
 
-  const { data, loading, error, reload } = useApi(
+  const { data, loading, error, reload, updatedAt } = useApi(
     () => incidentApi.list({ ...filters, page, limit: 10 }),
     [searchParams.toString()],
   );
+  const autoRefresh = useAutoRefresh(reload);
 
+  // Every filter change (including search and sort) goes back to page 1 - see applyFilter.
   function updateFilter(key, value) {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (value) next.set(key, value);
-      else next.delete(key);
-      if (key !== 'page') next.delete('page'); // any filter change goes back to page 1
-      return next;
-    });
+    setSearchParams((prev) => applyFilter(prev, key, value));
   }
 
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState('');
+  function resetFilters() {
+    setSearchText('');
+    setSearchParams({});
+  }
 
   async function handleExport() {
     setExporting(true);
@@ -67,7 +71,7 @@ export default function IncidentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when the typed text changes
   }, [searchText]);
 
-  const hasFilters = FILTER_KEYS.some((key) => key !== 'page' && key !== 'sort' && filters[key]);
+  const hasFilters = hasActiveFilters(searchParams, FILTER_KEYS);
 
   return (
     <div className="stack">
@@ -76,10 +80,17 @@ export default function IncidentsPage() {
           <h1>Incidents</h1>
           <p className="muted">Search, filter and drill into every reported incident.</p>
         </div>
-        <div>
-          <button type="button" className="btn btn--ghost" onClick={handleExport} disabled={exporting}>
+        <div className="page-header__actions">
+          <button
+            type="button"
+            className="btn btn--ghost"
+            onClick={handleExport}
+            disabled={exporting}
+            aria-busy={exporting}
+          >
+            {exporting && <span className="spinner__dot spinner__dot--sm" aria-hidden="true" />}
             {exporting ? 'Exporting…' : 'Export CSV'}
-          </button>{' '}
+          </button>
           <Link to="/incidents/new" className="btn btn--primary">
             + Report incident
           </Link>
@@ -111,6 +122,14 @@ export default function IncidentsPage() {
             </option>
           ))}
         </select>
+        <select value={filters.sla} onChange={(e) => updateFilter('sla', e.target.value)} aria-label="SLA">
+          <option value="">Any SLA</option>
+          {SLA_STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {SLA_STATUS_LABELS[s]}
+            </option>
+          ))}
+        </select>
         <select value={filters.sort || 'newest'} onChange={(e) => updateFilter('sort', e.target.value)} aria-label="Sort">
           <option value="newest">Newest first</option>
           <option value="oldest">Oldest first</option>
@@ -132,18 +151,30 @@ export default function IncidentsPage() {
           />
           Assigned to me
         </label>
+        {/* The service filter usually comes from a dashboard link, so show it as a removable chip. */}
+        {filters.service && (
+          <span className="chip">
+            Service: <code>{filters.service}</code>
+            <button type="button" aria-label="Remove service filter" onClick={() => updateFilter('service', '')}>
+              ×
+            </button>
+          </span>
+        )}
         {hasFilters && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm"
-            onClick={() => {
-              setSearchText('');
-              setSearchParams({});
-            }}
-          >
+          <button type="button" className="btn btn--ghost btn--sm" onClick={resetFilters}>
             Clear filters
           </button>
         )}
+      </div>
+
+      <div className="toolbar">
+        <RefreshControls
+          updatedAt={updatedAt}
+          loading={loading}
+          onRefresh={reload}
+          autoRefresh={autoRefresh.enabled}
+          onToggleAutoRefresh={autoRefresh.setEnabled}
+        />
       </div>
 
       <ErrorBanner message={error} onRetry={reload} />
@@ -154,7 +185,13 @@ export default function IncidentsPage() {
           <Spinner />
         ) : data?.data.length === 0 ? (
           <EmptyState title={hasFilters ? 'No incidents match these filters' : 'No incidents yet'}>
-            {hasFilters ? 'Try clearing a filter.' : 'When something breaks, report it here.'}
+            {hasFilters ? (
+              <button type="button" className="btn btn--secondary btn--sm empty__action" onClick={resetFilters}>
+                Reset filters
+              </button>
+            ) : (
+              'When something breaks, report it here.'
+            )}
           </EmptyState>
         ) : (
           data && (
@@ -166,6 +203,7 @@ export default function IncidentsPage() {
                     <th>Title</th>
                     <th>Service</th>
                     <th>Status</th>
+                    <th>SLA</th>
                     <th>Assignee</th>
                     <th>Reported</th>
                     <th>Duration</th>
@@ -187,6 +225,9 @@ export default function IncidentsPage() {
                       </td>
                       <td>
                         <StatusBadge status={inc.status} />
+                      </td>
+                      <td>
+                        <SlaBadge incident={inc} />
                       </td>
                       <td>{inc.assignee?.name || <span className="muted">Unassigned</span>}</td>
                       <td className="muted">{timeAgo(inc.createdAt)}</td>

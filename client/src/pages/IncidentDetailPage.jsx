@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getErrorMessage } from '../api/client.js';
 import { incidentApi, userApi } from '../api/endpoints.js';
-import { SeverityBadge, StatusBadge } from '../components/Badges.jsx';
+import { SeverityBadge, SlaBadge, StatusBadge } from '../components/Badges.jsx';
 import { ErrorBanner, Spinner } from '../components/Feedback.jsx';
 import IncidentForm from '../components/IncidentForm.jsx';
 import Timeline from '../components/Timeline.jsx';
 import { STATUS_TRANSITIONS, transitionLabel } from '../constants/incident.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useApi } from '../hooks/useApi.js';
-import { formatDateTime, incidentDuration } from '../utils/format.js';
+import { formatDateTime, formatMinutes, incidentDuration } from '../utils/format.js';
+import { describeSla } from '../utils/sla.js';
 
 export default function IncidentDetailPage() {
   const { id } = useParams();
@@ -21,6 +22,7 @@ export default function IncidentDetailPage() {
 
   const [editing, setEditing] = useState(false);
   const [statusNote, setStatusNote] = useState('');
+  const [rootCauseDraft, setRootCauseDraft] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -52,8 +54,13 @@ export default function IncidentDetailPage() {
   }
 
   async function handleStatus(nextStatus) {
-    const ok = await run(() => incidentApi.changeStatus(id, nextStatus, statusNote.trim()));
-    if (ok) setStatusNote('');
+    // The root cause box only applies to "Mark resolved".
+    const rootCause = nextStatus === 'resolved' ? rootCauseDraft.trim() : '';
+    const ok = await run(() => incidentApi.changeStatus(id, nextStatus, statusNote.trim(), rootCause));
+    if (ok) {
+      setStatusNote('');
+      if (nextStatus === 'resolved') setRootCauseDraft('');
+    }
   }
 
   async function handleAddNote(event) {
@@ -78,6 +85,8 @@ export default function IncidentDetailPage() {
 
   const isReporter = incident.reportedBy?._id === user._id;
   const nextStatuses = STATUS_TRANSITIONS[incident.status];
+  const canResolve = nextStatuses.includes('resolved');
+  const sla = describeSla(incident);
 
   return (
     <div className="stack">
@@ -90,6 +99,7 @@ export default function IncidentDetailPage() {
           <div className="inline-badges">
             <SeverityBadge severity={incident.severity} />
             <StatusBadge status={incident.status} />
+            <SlaBadge incident={incident} />
             <code>{incident.service}</code>
           </div>
           <h1>{incident.title}</h1>
@@ -125,7 +135,9 @@ export default function IncidentDetailPage() {
                   service: incident.service,
                   severity: incident.severity,
                   assignee: incident.assignee?._id || '',
+                  rootCause: incident.rootCause || '',
                 }}
+                showRootCause={incident.status === 'resolved' || Boolean(incident.rootCause)}
                 users={users.data || []}
                 onSubmit={handleUpdate}
                 onCancel={() => setEditing(false)}
@@ -136,6 +148,16 @@ export default function IncidentDetailPage() {
             <div className="card">
               <h2>Description</h2>
               <p className="pre-wrap">{incident.description || <span className="muted">No description provided.</span>}</p>
+            </div>
+          )}
+
+          {incident.rootCause && !editing && (
+            <div className="card callout callout--resolution">
+              <h2>Resolution / Root cause</h2>
+              <p className="pre-wrap">{incident.rootCause}</p>
+              {incident.status !== 'resolved' && (
+                <p className="muted small">Recorded when this incident was last resolved. It has since been re-opened.</p>
+              )}
             </div>
           )}
 
@@ -163,12 +185,26 @@ export default function IncidentDetailPage() {
             <h2>Update status</h2>
             <textarea
               rows={2}
-              placeholder="Optional note for this change (e.g. root cause)"
+              placeholder="Optional note for this change"
               value={statusNote}
               onChange={(e) => setStatusNote(e.target.value)}
               maxLength={1000}
               aria-label="Status change note"
             />
+            {canResolve && (
+              <div className="field root-cause-field">
+                <label htmlFor="rootCauseDraft">Root cause (saved when you resolve)</label>
+                <textarea
+                  id="rootCauseDraft"
+                  rows={3}
+                  placeholder="What caused it, and what fixed it? e.g. Expired TLS cert on the edge proxy; renewed and added an expiry alert."
+                  value={rootCauseDraft}
+                  onChange={(e) => setRootCauseDraft(e.target.value)}
+                  maxLength={1000}
+                />
+                <span className="field__hint">{rootCauseDraft.length}/1000 · optional</span>
+              </div>
+            )}
             <div className="status-actions">
               {nextStatuses.map((next) => (
                 <button
@@ -191,6 +227,14 @@ export default function IncidentDetailPage() {
               <dd>{incident.assignee?.name || <span className="muted">Unassigned</span>}</dd>
               <dt>{incident.resolvedAt ? 'Time to resolve' : 'Open for'}</dt>
               <dd>{incidentDuration(incident)}</dd>
+              {sla && (
+                <>
+                  <dt>SLA target</dt>
+                  <dd>{formatMinutes(incident.slaTargetMinutes)}</dd>
+                  <dt>SLA</dt>
+                  <dd className={`text-${sla.tone}`}>{sla.detail}</dd>
+                </>
+              )}
               {incident.resolvedAt && (
                 <>
                   <dt>Resolved</dt>

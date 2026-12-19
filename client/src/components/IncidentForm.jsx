@@ -3,7 +3,7 @@ import { getErrorMessage, getFieldErrors } from '../api/client.js';
 import { SEVERITIES, SEVERITY_LABELS } from '../constants/incident.js';
 import { ErrorBanner } from './Feedback.jsx';
 
-const EMPTY = { title: '', description: '', service: '', severity: 'SEV3', assignee: '' };
+const EMPTY = { title: '', description: '', service: '', severity: 'SEV3', assignee: '', rootCause: '' };
 
 /** Same rules as the API validator, so users get instant feedback. */
 export function validateIncident(values) {
@@ -15,6 +15,7 @@ export function validateIncident(values) {
   if (service.length < 2) errors.service = 'Service must be at least 2 characters';
   else if (!/^[a-zA-Z0-9-]+$/.test(service)) errors.service = 'Use letters, numbers and hyphens only';
   if (values.description.length > 2000) errors.description = 'Description must be at most 2000 characters';
+  if ((values.rootCause ?? '').trim().length > 1000) errors.rootCause = 'Root cause must be at most 1000 characters';
   if (!SEVERITIES.includes(values.severity)) errors.severity = 'Pick a severity';
   return errors;
 }
@@ -23,8 +24,16 @@ export function validateIncident(values) {
  * Used for both "Report incident" and "Edit incident".
  * onSubmit receives cleaned values and may throw an API error; field errors
  * from the server are shown under the matching inputs.
+ * showRootCause adds the post-mortem field (edit mode for resolved incidents).
  */
-export default function IncidentForm({ initialValues, users = [], onSubmit, onCancel, submitLabel = 'Save' }) {
+export default function IncidentForm({
+  initialValues,
+  users = [],
+  onSubmit,
+  onCancel,
+  submitLabel = 'Save',
+  showRootCause = false,
+}) {
   const [values, setValues] = useState({ ...EMPTY, ...initialValues });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -52,6 +61,7 @@ export default function IncidentForm({ initialValues, users = [], onSubmit, onCa
         service: values.service.trim().toLowerCase(),
         severity: values.severity,
         assignee: values.assignee || null,
+        ...(showRootCause && { rootCause: values.rootCause.trim() }),
       });
     } catch (err) {
       setErrors(getFieldErrors(err));
@@ -113,6 +123,20 @@ export default function IncidentForm({ initialValues, users = [], onSubmit, onCa
           placeholder="What is happening? Who is affected? Any error messages?"
         />
       </Field>
+
+      {showRootCause && (
+        <Field label="Root cause" name="rootCause" error={errors.rootCause} hint={`${values.rootCause.length}/1000`}>
+          <textarea
+            id="rootCause"
+            name="rootCause"
+            rows={3}
+            value={values.rootCause}
+            onChange={handleChange}
+            maxLength={1000}
+            placeholder="What caused it, and what fixed it?"
+          />
+        </Field>
+      )}
 
       <div className="form__actions">
         {onCancel && (
