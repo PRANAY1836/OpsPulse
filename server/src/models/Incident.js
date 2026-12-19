@@ -29,6 +29,8 @@ const incidentSchema = new Schema(
     reportedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     assignee: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     resolvedAt: { type: Date, default: null },
+    // Post-mortem summary, usually written when the incident is resolved.
+    rootCause: { type: String, trim: true, maxlength: 1000, default: '' },
     timeline: { type: [timelineEntrySchema], default: [] },
   },
   { timestamps: true },

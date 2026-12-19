@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SEVERITIES, STATUSES } from '../constants/incident.js';
+import { SEVERITIES, SLA_STATUSES, STATUSES } from '../constants/incident.js';
 
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 
@@ -26,6 +26,9 @@ const severity = z.enum(SEVERITIES, { error: `Severity must be one of ${SEVERITI
 // null = explicitly unassign
 const assignee = objectId.nullable();
 
+// Post-mortem summary. An empty string clears it.
+const rootCause = z.string().trim().max(1000, 'Root cause must be at most 1000 characters');
+
 export const createIncidentSchema = z.object({
   title,
   description: description.optional(),
@@ -42,15 +45,22 @@ export const updateIncidentSchema = z
     service: service.optional(),
     severity: severity.optional(),
     assignee: assignee.optional(),
+    rootCause: rootCause.optional(),
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {
     message: 'Provide at least one field to update',
   });
 
-export const statusChangeSchema = z.object({
-  status: z.enum(STATUSES, { error: `Status must be one of ${STATUSES.join(', ')}` }),
-  note: z.string().trim().max(1000, 'Note must be at most 1000 characters').optional(),
-});
+export const statusChangeSchema = z
+  .object({
+    status: z.enum(STATUSES, { error: `Status must be one of ${STATUSES.join(', ')}` }),
+    note: z.string().trim().max(1000, 'Note must be at most 1000 characters').optional(),
+    rootCause: rootCause.optional(),
+  })
+  .refine((data) => data.rootCause === undefined || data.status === 'resolved', {
+    message: 'Root cause can only be recorded when resolving an incident',
+    path: ['rootCause'],
+  });
 
 export const noteSchema = z.object({
   message: z
@@ -69,6 +79,7 @@ export const listQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   active: booleanFlag.optional(), // true = everything except "resolved"
   assignedToMe: booleanFlag.optional(),
+  sla: z.enum(SLA_STATUSES, { error: `SLA must be one of ${SLA_STATUSES.join(', ')}` }).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   sort: z.enum(['newest', 'oldest', 'severity']).default('newest'),

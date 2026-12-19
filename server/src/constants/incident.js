@@ -16,3 +16,20 @@ export const STATUS_TRANSITIONS = {
 };
 
 export const TIMELINE_TYPES = ['created', 'status_change', 'note', 'updated'];
+
+/**
+ * Resolution targets (SLA) per severity, in minutes.
+ * An incident "meets" its SLA when it is resolved within this time after being reported.
+ */
+export const SLA_TARGET_MINUTES = {
+  SEV1: 60, // 1 hour
+  SEV2: 240, // 4 hours
+  SEV3: 1440, // 1 day
+  SEV4: 4320, // 3 days
+};
+
+/** An active incident is "at risk" once this share of its SLA has elapsed. */
+export const SLA_AT_RISK_RATIO = 0.75;
+
+// Resolved incidents are 'met' or 'breached'; active ones are 'within_sla', 'at_risk' or 'breached'.
+export const SLA_STATUSES = ['within_sla', 'at_risk', 'breached', 'met'];

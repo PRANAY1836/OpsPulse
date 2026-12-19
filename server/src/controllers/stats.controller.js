@@ -1,5 +1,6 @@
 import { SEVERITIES, STATUSES } from '../constants/incident.js';
 import { Incident } from '../models/Incident.js';
+import { slaCountAccumulators } from '../utils/sla.js';
 
 const TREND_DAYS = 7;
 const MS_PER_MINUTE = 60 * 1000;
@@ -21,9 +22,10 @@ function startOfUtcDay(date) {
  * (one round trip each, run in parallel).
  */
 export async function getSummary(_req, res) {
-  const trendStart = new Date(startOfUtcDay(new Date()).getTime() - (TREND_DAYS - 1) * MS_PER_DAY);
+  const now = new Date();
+  const trendStart = new Date(startOfUtcDay(now).getTime() - (TREND_DAYS - 1) * MS_PER_DAY);
 
-  const [byStatusRows, openBySeverityRows, mttrRows, topServices, trendRows] = await Promise.all([
+  const [byStatusRows, openBySeverityRows, mttrRows, topServices, trendRows, slaRows] = await Promise.all([
     Incident.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
 
     Incident.aggregate([
@@ -65,6 +67,9 @@ export async function getSummary(_req, res) {
         },
       },
     ]),
+
+    // SLA buckets, using the same rules as the per-incident SLA badges (utils/sla.js)
+    Incident.aggregate([{ $group: { _id: null, ...slaCountAccumulators(now) } }]),
   ]);
 
   const byStatus = toCountMap(STATUSES, byStatusRows);
@@ -79,6 +84,18 @@ export async function getSummary(_req, res) {
     resolvedCount += row.count;
     totalMs += row.avgMs * row.count;
   }
+
+  const slaCounts = slaRows[0] ?? { resolvedTotal: 0, resolvedWithinSla: 0, activeBreaches: 0, activeAtRisk: 0 };
+  const sla = {
+    // % of resolved incidents that were resolved within their SLA target (1 decimal), null if none resolved yet
+    compliancePercent: slaCounts.resolvedTotal
+      ? Math.round((slaCounts.resolvedWithinSla / slaCounts.resolvedTotal) * 1000) / 10
+      : null,
+    resolvedTotal: slaCounts.resolvedTotal,
+    resolvedWithinSla: slaCounts.resolvedWithinSla,
+    activeBreaches: slaCounts.activeBreaches,
+    activeAtRisk: slaCounts.activeAtRisk,
+  };
 
   // Fill days with no incidents so the chart always shows 7 bars.
   const trendCounts = new Map(trendRows.map((row) => [row._id, row.count]));
@@ -96,6 +113,7 @@ export async function getSummary(_req, res) {
         overall: resolvedCount ? Math.round(totalMs / resolvedCount / MS_PER_MINUTE) : null,
         bySeverity: mttrBySeverity,
       },
+      sla,
       topServices,
       trend,
     },

@@ -3,6 +3,7 @@ import { Incident } from '../models/Incident.js';
 import { User } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { escapeRegex } from '../utils/escapeRegex.js';
+import { slaStatusFilter, withSla } from '../utils/sla.js';
 
 const USER_FIELDS = 'name email';
 
@@ -34,11 +35,14 @@ async function assertUserExists(userId) {
 
 async function sendIncident(res, incident, status = 200) {
   await incident.populate(POPULATE_DETAIL);
-  res.status(status).json({ data: incident });
+  res.status(status).json({ data: withSla(incident.toJSON()) });
 }
 
+// Readable names for the "Updated ..." timeline entry.
+const FIELD_LABELS = { rootCause: 'root cause' };
+
 // Shared by the list and the CSV export so their results always match.
-function buildListQuery({ status, severity, service, q, active, assignedToMe, sort }, user) {
+function buildListQuery({ status, severity, service, q, active, assignedToMe, sla, sort }, user, now) {
   const filter = {};
   if (status) filter.status = status;
   else if (active) filter.status = { $ne: 'resolved' };
@@ -50,6 +54,7 @@ function buildListQuery({ status, severity, service, q, active, assignedToMe, so
     const pattern = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ title: pattern }, { service: pattern }];
   }
+  if (sla) Object.assign(filter, slaStatusFilter(sla, now)); // same "now" as the SLA badges
   return { filter, sort: SORTS[sort] };
 }
 
@@ -64,7 +69,8 @@ function csvCell(value) {
 
 export async function listIncidents(req, res) {
   const { page, limit } = req.valid.query;
-  const { filter, sort } = buildListQuery(req.valid.query, req.user);
+  const now = new Date();
+  const { filter, sort } = buildListQuery(req.valid.query, req.user, now);
 
   const [items, total] = await Promise.all([
     Incident.find(filter)
@@ -78,21 +84,34 @@ export async function listIncidents(req, res) {
   ]);
 
   res.json({
-    data: items,
+    data: items.map((incident) => withSla(incident, now)),
     meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   });
 }
 
 export async function exportIncidents(req, res) {
-  const { filter, sort } = buildListQuery(req.valid.query, req.user);
+  const now = new Date();
+  const { filter, sort } = buildListQuery(req.valid.query, req.user, now);
   const incidents = await Incident.find(filter)
     .select('-timeline')
     .sort(sort)
     .populate(POPULATE_SUMMARY)
     .lean();
 
-  const header = ['id', 'title', 'service', 'severity', 'status', 'reporter', 'assignee', 'createdAt', 'resolvedAt'];
-  const rows = incidents.map((incident) => [
+  const header = [
+    'id',
+    'title',
+    'service',
+    'severity',
+    'status',
+    'reporter',
+    'assignee',
+    'createdAt',
+    'resolvedAt',
+    'slaStatus',
+    'rootCause',
+  ];
+  const rows = incidents.map((incident) => withSla(incident, now)).map((incident) => [
     incident._id,
     incident.title,
     incident.service,
@@ -102,6 +121,8 @@ export async function exportIncidents(req, res) {
     incident.assignee?.name,
     incident.createdAt?.toISOString(),
     incident.resolvedAt?.toISOString(),
+    incident.slaStatus,
+    incident.rootCause,
   ]);
 
   res.attachment('incidents.csv'); // sets Content-Disposition and a text/csv type
@@ -146,7 +167,7 @@ export async function updateIncident(req, res) {
     if (oldValue === next) continue;
 
     incident[field] = newValue;
-    changes.push(field === 'severity' ? `severity ${oldValue} → ${next}` : field);
+    changes.push(field === 'severity' ? `severity ${oldValue} → ${next}` : (FIELD_LABELS[field] ?? field));
   }
 
   if (changes.length > 0) {
@@ -163,7 +184,7 @@ export async function updateIncident(req, res) {
 
 export async function changeStatus(req, res) {
   const incident = await findIncidentOr404(req.valid.params.id);
-  const { status: next, note } = req.valid.body;
+  const { status: next, note, rootCause } = req.valid.body;
   const current = incident.status;
 
   if (next === current) {
@@ -180,6 +201,7 @@ export async function changeStatus(req, res) {
   incident.status = next;
   if (next === 'resolved') incident.resolvedAt = new Date();
   if (current === 'resolved') incident.resolvedAt = null; // re-opened
+  if (rootCause !== undefined) incident.rootCause = rootCause; // only allowed when resolving (see schema)
 
   incident.timeline.push({
     type: 'status_change',
