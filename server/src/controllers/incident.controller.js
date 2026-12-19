@@ -37,22 +37,34 @@ async function sendIncident(res, incident, status = 200) {
   res.status(status).json({ data: incident });
 }
 
-// ---------- handlers ----------
-
-export async function listIncidents(req, res) {
-  const { status, severity, service, q, active, assignedToMe, page, limit, sort } = req.valid.query;
-
+// Shared by the list and the CSV export so their results always match.
+function buildListFilter({ status, severity, service, q, active, assignedToMe }, user) {
   const filter = {};
   if (status) filter.status = status;
   else if (active) filter.status = { $ne: 'resolved' };
   if (severity) filter.severity = severity;
   if (service) filter.service = service;
-  if (assignedToMe) filter.assignee = req.user._id;
+  if (assignedToMe) filter.assignee = user._id;
   if (q) {
     // Escape user input so characters like "(" or "*" are matched literally.
     const pattern = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ title: pattern }, { service: pattern }];
   }
+  return filter;
+}
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  // Stop spreadsheets from running user input as a formula.
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+// ---------- handlers ----------
+
+export async function listIncidents(req, res) {
+  const { page, limit, sort } = req.valid.query;
+  const filter = buildListFilter(req.valid.query, req.user);
 
   const [items, total] = await Promise.all([
     Incident.find(filter)
@@ -69,6 +81,30 @@ export async function listIncidents(req, res) {
     data: items,
     meta: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
   });
+}
+
+export async function exportIncidents(req, res) {
+  const incidents = await Incident.find(buildListFilter(req.valid.query, req.user))
+    .select('-timeline')
+    .sort(SORTS[req.valid.query.sort])
+    .populate(POPULATE_SUMMARY)
+    .lean();
+
+  const header = ['id', 'title', 'service', 'severity', 'status', 'reporter', 'assignee', 'createdAt', 'resolvedAt'];
+  const rows = incidents.map((incident) => [
+    incident._id,
+    incident.title,
+    incident.service,
+    incident.severity,
+    incident.status,
+    incident.reportedBy?.name,
+    incident.assignee?.name,
+    incident.createdAt?.toISOString(),
+    incident.resolvedAt?.toISOString(),
+  ]);
+
+  res.attachment('incidents.csv'); // sets Content-Disposition and a text/csv type
+  res.send([header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n'));
 }
 
 export async function getIncident(req, res) {

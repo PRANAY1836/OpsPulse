@@ -4,6 +4,7 @@ import {
   changeStatus,
   createIncident,
   deleteIncident,
+  exportIncidents,
   getIncident,
   listIncidents,
   updateIncident,
@@ -25,7 +26,8 @@ router.use(requireAuth); // every incident route needs a logged-in user
 
 router.get('/', validate({ query: listQuerySchema }), listIncidents);
 router.post('/', validate({ body: createIncidentSchema }), createIncident);
-router.get('/:id', validate({ params: idParamSchema }), getIncident);
+router.get('/export', validate({ query: listQuerySchema }), exportIncidents); // must precede /:id
+router.get('/:id',validate({ params: idParamSchema }), getIncident);
 router.patch('/:id', validate({ params: idParamSchema, body: updateIncidentSchema }), updateIncident);
 router.delete('/:id', validate({ params: idParamSchema }), deleteIncident);
 router.patch('/:id/status', validate({ params: idParamSchema, body: statusChangeSchema }), changeStatus);
