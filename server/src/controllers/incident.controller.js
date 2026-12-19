@@ -38,7 +38,7 @@ async function sendIncident(res, incident, status = 200) {
 }
 
 // Shared by the list and the CSV export so their results always match.
-function buildListFilter({ status, severity, service, q, active, assignedToMe }, user) {
+function buildListQuery({ status, severity, service, q, active, assignedToMe, sort }, user) {
   const filter = {};
   if (status) filter.status = status;
   else if (active) filter.status = { $ne: 'resolved' };
@@ -50,7 +50,7 @@ function buildListFilter({ status, severity, service, q, active, assignedToMe },
     const pattern = new RegExp(escapeRegex(q), 'i');
     filter.$or = [{ title: pattern }, { service: pattern }];
   }
-  return filter;
+  return { filter, sort: SORTS[sort] };
 }
 
 function csvCell(value) {
@@ -63,13 +63,13 @@ function csvCell(value) {
 // ---------- handlers ----------
 
 export async function listIncidents(req, res) {
-  const { page, limit, sort } = req.valid.query;
-  const filter = buildListFilter(req.valid.query, req.user);
+  const { page, limit } = req.valid.query;
+  const { filter, sort } = buildListQuery(req.valid.query, req.user);
 
   const [items, total] = await Promise.all([
     Incident.find(filter)
       .select('-timeline') // the list page doesn't need the full history
-      .sort(SORTS[sort])
+      .sort(sort)
       .skip((page - 1) * limit)
       .limit(limit)
       .populate(POPULATE_SUMMARY)
@@ -84,9 +84,10 @@ export async function listIncidents(req, res) {
 }
 
 export async function exportIncidents(req, res) {
-  const incidents = await Incident.find(buildListFilter(req.valid.query, req.user))
+  const { filter, sort } = buildListQuery(req.valid.query, req.user);
+  const incidents = await Incident.find(filter)
     .select('-timeline')
-    .sort(SORTS[req.valid.query.sort])
+    .sort(sort)
     .populate(POPULATE_SUMMARY)
     .lean();
 
