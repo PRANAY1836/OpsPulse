@@ -301,3 +301,69 @@ describe('GET /api/incidents/export', () => {
     expect(res.text).toContain(",'=1+1,payments-api,");
   });
 });
+
+describe('root cause / post-mortem', () => {
+  const resolve = (id, body, auth = alice.auth) =>
+    request(app).patch(`/api/incidents/${id}/status`).set('Authorization', auth).send({ status: 'resolved', ...body });
+
+  it('is saved when resolving and returned on the detail endpoint', async () => {
+    const { _id } = await createIncident(alice.auth);
+    await resolve(_id, { rootCause: '  Expired TLS certificate on the edge proxy  ', note: 'Renewed cert' }).expect(200);
+
+    const res = await request(app).get(`/api/incidents/${_id}`).set('Authorization', bob.auth).expect(200);
+    expect(res.body.data.rootCause).toBe('Expired TLS certificate on the edge proxy');
+    expect(res.body.data.timeline.at(-1)).toMatchObject({ type: 'status_change', to: 'resolved', message: 'Renewed cert' });
+    expect((await Incident.findById(_id)).rootCause).toBe('Expired TLS certificate on the edge proxy');
+  });
+
+  it('defaults to an empty string', async () => {
+    const incident = await createIncident(alice.auth);
+    expect(incident.rootCause).toBe('');
+  });
+
+  it('can only be sent with status "resolved"', async () => {
+    const { _id } = await createIncident(alice.auth);
+    const res = await request(app)
+      .patch(`/api/incidents/${_id}/status`)
+      .set('Authorization', alice.auth)
+      .send({ status: 'investigating', rootCause: 'Too early to know' })
+      .expect(400);
+    expect(res.body.error.details).toEqual([
+      { field: 'rootCause', message: 'Root cause can only be recorded when resolving an incident' },
+    ]);
+  });
+
+  it('rejects a root cause over 1000 characters', async () => {
+    const { _id } = await createIncident(alice.auth);
+    await resolve(_id, { rootCause: 'x'.repeat(1001) }).expect(400);
+    expect((await Incident.findById(_id)).status).toBe('open');
+  });
+
+  it('can be edited later with PATCH /api/incidents/:id and is logged in the timeline', async () => {
+    const { _id } = await createIncident(alice.auth);
+    await resolve(_id, { rootCause: 'Bad deploy' }).expect(200);
+
+    const res = await request(app)
+      .patch(`/api/incidents/${_id}`)
+      .set('Authorization', bob.auth)
+      .send({ rootCause: 'Bad deploy: missing DB migration in v1.8' })
+      .expect(200);
+
+    expect(res.body.data.rootCause).toBe('Bad deploy: missing DB migration in v1.8');
+    expect(res.body.data.timeline.at(-1)).toMatchObject({ type: 'updated', message: 'Updated root cause' });
+  });
+
+  it('is exported as a CSV column with quoting and formula-injection escaping', async () => {
+    const quoted = await createIncident(alice.auth, { title: 'Quoted' });
+    const formula = await createIncident(alice.auth, { title: 'Formula' });
+    await resolve(quoted._id, { rootCause: 'Pool size 50, not "200"' }).expect(200);
+    await resolve(formula._id, { rootCause: '=HYPERLINK("http://evil")' }).expect(200);
+
+    const res = await request(app).get('/api/incidents/export').set('Authorization', alice.auth).expect(200);
+    const [header, ...rows] = res.text.split('\r\n');
+
+    expect(header.split(',').slice(-2)).toEqual(['slaStatus', 'rootCause']);
+    expect(rows.find((r) => r.includes(',Quoted,'))).toMatch(/,met,"Pool size 50, not ""200"""$/);
+    expect(rows.find((r) => r.includes(',Formula,'))).toMatch(/,met,"'=HYPERLINK\(""http:\/\/evil""\)"$/);
+  });
+});

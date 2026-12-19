@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, formatMinutes, incidentDuration, timeAgo } from './format.js';
+import { formatDuration, formatMinutes, formatUpdatedAgo, incidentDuration, timeAgo } from './format.js';
 
 const MIN = 60 * 1000;
 
@@ -41,5 +41,18 @@ describe('incidentDuration', () => {
   it('uses "now" while the incident is still open', () => {
     const now = Date.parse('2026-01-01T10:45:00Z');
     expect(incidentDuration({ createdAt: '2026-01-01T10:00:00Z', resolvedAt: null }, now)).toBe('45m');
+  });
+});
+
+describe('formatUpdatedAgo', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z');
+  it.each([
+    [null, 'never'],
+    [now - 2_000, 'just now'],
+    [now - 25_000, '25s ago'],
+    [now - 3 * 60_000, '3m ago'],
+    [now - 2 * 60 * 60_000, '2h ago'],
+  ])('%s -> %s', (timestamp, expected) => {
+    expect(formatUpdatedAgo(timestamp, now)).toBe(expected);
   });
 });

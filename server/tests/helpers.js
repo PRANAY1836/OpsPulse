@@ -1,5 +1,7 @@
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { Incident } from '../src/models/Incident.js';
 
 export const app = createApp();
 
@@ -33,4 +35,21 @@ export async function createIncident(auth, overrides = {}) {
     .send({ ...validIncident, ...overrides })
     .expect(201);
   return res.body.data;
+}
+
+const MINUTE = 60 * 1000;
+
+/**
+ * Rewrites timestamps directly in MongoDB (bypassing Mongoose timestamps) so tests
+ * can create incidents that were reported / resolved N minutes ago.
+ */
+export async function backdate(id, { createdMinutesAgo, resolvedAfterMinutes, status }) {
+  const createdAt = new Date(Date.now() - createdMinutesAgo * MINUTE);
+  const $set = { createdAt };
+  if (resolvedAfterMinutes !== undefined) {
+    $set.resolvedAt = new Date(createdAt.getTime() + resolvedAfterMinutes * MINUTE);
+    $set.status = 'resolved';
+  }
+  if (status) $set.status = status;
+  await Incident.collection.updateOne({ _id: new mongoose.Types.ObjectId(String(id)) }, { $set });
 }
