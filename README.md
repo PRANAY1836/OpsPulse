@@ -202,7 +202,7 @@ I used the **CodeZero (`frigga.code0`) VS Code extension** connected to my local
 5. **Task 5 — Refactoring (`Chat` / Auto mode · commit `f9cc921`)**
    > *"In `server/src/controllers/incident.controller.js`, extract the duplicated MongoDB filter and sort builder shared by the list and CSV export handlers into a single helper function so filter behavior cannot drift. Keep edits minimal."*
 
-[docs/screenshots/code0-workflow.png]
+<p><img src="docs/screenshots/code0-workflow.png" alt="CodeZero Planned Mode and Tasks" width="100%" /></p>
 
 </details>
 
